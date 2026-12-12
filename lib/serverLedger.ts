@@ -29,6 +29,26 @@ export type { CustomerLedgerSummary, CustomerLedgerTotals };
 
 const FILE_PATH = path.join(process.cwd(), ".data", "its-ledger.json");
 
+/** Drop `undefined` fields — Firestore rejects them even with some SDKs. */
+function omitUndefined<T extends Record<string, unknown>>(
+    data: T
+): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(data)) {
+        if (value !== undefined) out[key] = value;
+    }
+    return out;
+}
+
+function ledgerDoc(
+    entry: LedgerEntry | (Omit<LedgerEntry, "note" | "invoiceNumber"> & {
+        note?: string;
+        invoiceNumber?: string;
+    })
+): Record<string, unknown> {
+    return omitUndefined({ ...entry });
+}
+
 type ClientSummary = {
     partyKey: string;
     partyName: string;
@@ -233,6 +253,8 @@ export async function serverAddEntry(
         return serverReadLedger(entry.partyName);
     }
     const partyKey = partyKeyFromName(entry.partyName);
+    const note = entry.note?.trim() || undefined;
+    const invoiceNumber = entry.invoiceNumber?.trim() || undefined;
     const full: LedgerEntry = {
         id: entry.id || crypto.randomUUID(),
         partyKey,
@@ -242,17 +264,20 @@ export async function serverAddEntry(
         currency: entry.currency || "PKR",
         date: entry.date || todayKarachi(),
         createdAt: entry.createdAt || new Date().toISOString(),
-        note: entry.note,
-        invoiceNumber: entry.invoiceNumber,
         kind: entry.kind,
+        ...(note ? { note } : {}),
+        ...(invoiceNumber ? { invoiceNumber } : {}),
     };
 
     const db = getFirestoreDb();
     if (db) {
-        await db.collection("ledger").doc(full.id).set(full);
+        await db.collection("ledger").doc(full.id).set(ledgerDoc(full));
         const all = await serverReadLedger(full.partyName);
         const summary = summarise(partyKey, full.partyName, all);
-        await db.collection("clients").doc(partyKey).set(summary, { merge: true });
+        await db
+            .collection("clients")
+            .doc(partyKey)
+            .set(omitUndefined({ ...summary }), { merge: true });
         return all;
     }
 
@@ -282,9 +307,12 @@ export async function serverDeleteEntry(
             await db
                 .collection("clients")
                 .doc(data.partyKey)
-                .set(summarise(data.partyKey, data.partyName, all), {
-                    merge: true,
-                });
+                .set(
+                    omitUndefined({
+                        ...summarise(data.partyKey, data.partyName, all),
+                    }),
+                    { merge: true }
+                );
             return all;
         }
         return partyName ? serverReadLedger(partyName) : serverReadLedger();
@@ -353,41 +381,50 @@ export async function serverSyncInvoice(params: {
 
         if (totalAmount > 0) {
             const id = crypto.randomUUID();
-            batch.set(db.collection("ledger").doc(id), {
-                id,
-                partyKey: key,
-                partyName: partyName.trim(),
-                direction: "out",
-                amount: totalAmount,
-                currency,
-                date,
-                createdAt: billCreatedAt,
-                invoiceNumber,
-                note: `Invoice ${invoiceNumber}`,
-                kind: "invoice",
-            } satisfies LedgerEntry);
+            batch.set(
+                db.collection("ledger").doc(id),
+                ledgerDoc({
+                    id,
+                    partyKey: key,
+                    partyName: partyName.trim(),
+                    direction: "out",
+                    amount: totalAmount,
+                    currency,
+                    date,
+                    createdAt: billCreatedAt,
+                    invoiceNumber,
+                    note: `Invoice ${invoiceNumber}`,
+                    kind: "invoice",
+                })
+            );
         }
         if (paidAmount > 0) {
             const id = crypto.randomUUID();
-            batch.set(db.collection("ledger").doc(id), {
-                id,
-                partyKey: key,
-                partyName: partyName.trim(),
-                direction: "in",
-                amount: paidAmount,
-                currency,
-                date,
-                createdAt: paymentCreatedAt,
-                invoiceNumber,
-                note: `Payment on ${invoiceNumber}`,
-                kind: "payment",
-            } satisfies LedgerEntry);
+            batch.set(
+                db.collection("ledger").doc(id),
+                ledgerDoc({
+                    id,
+                    partyKey: key,
+                    partyName: partyName.trim(),
+                    direction: "in",
+                    amount: paidAmount,
+                    currency,
+                    date,
+                    createdAt: paymentCreatedAt,
+                    invoiceNumber,
+                    note: `Payment on ${invoiceNumber}`,
+                    kind: "payment",
+                })
+            );
         }
         await batch.commit();
 
         const entries = await serverReadLedger(partyName);
         const summary = summarise(key, partyName.trim(), entries);
-        await db.collection("clients").doc(key).set(summary, { merge: true });
+        await db
+            .collection("clients")
+            .doc(key)
+            .set(omitUndefined({ ...summary }), { merge: true });
         return {
             entries,
             previousBalance,

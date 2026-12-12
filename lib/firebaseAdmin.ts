@@ -7,6 +7,7 @@ import { Firestore, getFirestore } from "firebase-admin/firestore";
  */
 let cachedApp: App | null | undefined;
 let cachedDb: Firestore | null | undefined;
+let firestoreSettingsApplied = false;
 
 export function isFirebaseConfigured(): boolean {
     return Boolean(
@@ -51,6 +52,13 @@ export function getFirestoreDb(): Firestore | null {
         cachedDb = null;
         return null;
     }
-    cachedDb = getFirestore(app);
+
+    const db = getFirestore(app);
+    // Must run before any read/write on this instance.
+    if (!firestoreSettingsApplied) {
+        db.settings({ ignoreUndefinedProperties: true });
+        firestoreSettingsApplied = true;
+    }
+    cachedDb = db;
     return cachedDb;
 }
