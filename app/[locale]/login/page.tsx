@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useMemo, useState } from "react";
+import { FormEvent, Suspense, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { signIn } from "next-auth/react";
 import { useLocale } from "next-intl";
@@ -10,22 +10,41 @@ import { Eye, EyeOff } from "lucide-react";
 import BaseButton from "@/app/components/reusables/BaseButton";
 import { ITS_BRAND } from "@/lib/itsBrand";
 
-const inputClassName =
-    [
-        "h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900",
-        "placeholder:text-slate-500",
-        "outline-none transition",
-        "focus:border-[#2EB7B8] focus:ring-2 focus:ring-[#2EB7B8]/35",
-        "dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:placeholder:text-slate-400",
-        // Chrome / Safari autofill — keep typed text readable
-        "[&:-webkit-autofill]:[-webkit-text-fill-color:#0f172a]",
-        "[&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#ffffff]",
-        "[&:-webkit-autofill]:[transition:background-color_9999s_ease-in-out_0s]",
-        "dark:[&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc]",
-        "dark:[&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#020617]",
-    ].join(" ");
+/** End colour of the login gradient — used for html/body overscroll fill. */
+const LOGIN_BG = "#03070d";
+
+const inputClassName = [
+    "h-12 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900",
+    "placeholder:text-slate-500",
+    "outline-none transition",
+    "focus:border-[#2EB7B8] focus:ring-2 focus:ring-[#2EB7B8]/35",
+    "dark:border-slate-600 dark:bg-slate-950 dark:text-slate-50 dark:placeholder:text-slate-400",
+    // Chrome / Safari autofill — keep typed text readable
+    "[&:-webkit-autofill]:[-webkit-text-fill-color:#0f172a]",
+    "[&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#ffffff]",
+    "[&:-webkit-autofill]:[transition:background-color_9999s_ease-in-out_0s]",
+    "dark:[&:-webkit-autofill]:[-webkit-text-fill-color:#f8fafc]",
+    "dark:[&:-webkit-autofill]:[box-shadow:inset_0_0_0_1000px_#020617]",
+].join(" ");
+
+function useLoginPageBackground() {
+    useEffect(() => {
+        const html = document.documentElement;
+        const body = document.body;
+        const prevHtml = html.style.backgroundColor;
+        const prevBody = body.style.backgroundColor;
+        html.style.backgroundColor = LOGIN_BG;
+        body.style.backgroundColor = LOGIN_BG;
+        return () => {
+            html.style.backgroundColor = prevHtml;
+            body.style.backgroundColor = prevBody;
+        };
+    }, []);
+}
 
 function LoginForm() {
+    useLoginPageBackground();
+
     const locale = useLocale();
     const searchParams = useSearchParams();
     const callbackUrl = useMemo(
@@ -62,8 +81,11 @@ function LoginForm() {
     }
 
     return (
-        <main className="flex min-h-dvh items-center justify-center bg-[radial-gradient(ellipse_at_top,_#0B1D35_0%,_#06101c_55%,_#03070d_100%)] px-4 py-10">
-            <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+        <main
+            className="fixed inset-0 z-40 flex min-h-dvh w-full items-center justify-center overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#0B1D35_0%,_#06101c_55%,_#03070d_100%)] px-4 py-10"
+            style={{ backgroundColor: LOGIN_BG }}
+        >
+            <div className="my-auto w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
                 <div className="mb-8 flex flex-col items-center text-center">
                     <Image
                         src={ITS_BRAND.logoPath}
@@ -161,7 +183,10 @@ export default function LoginPage() {
     return (
         <Suspense
             fallback={
-                <main className="flex min-h-dvh items-center justify-center bg-[#0B1D35] text-white">
+                <main
+                    className="fixed inset-0 z-40 flex min-h-dvh items-center justify-center bg-[#03070d] text-white"
+                    style={{ backgroundColor: LOGIN_BG }}
+                >
                     Loading…
                 </main>
             }

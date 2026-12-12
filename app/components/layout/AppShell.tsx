@@ -16,7 +16,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     const isLogin = /\/login\/?$/.test(pathname);
 
     if (isLogin) {
-        return <div className="min-h-dvh">{children}</div>;
+        // Match login gradient end colour so no white strip shows under/around
+        // the page (navbar/footer already omitted here).
+        return (
+            <div className="min-h-dvh bg-[#03070d] text-white">{children}</div>
+        );
     }
 
     return (
