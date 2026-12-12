@@ -44,6 +44,12 @@ const BaseNavbar = () => {
                     >
                         Home
                     </Link>
+                    <Link
+                        href="/customers"
+                        className="hidden rounded-lg px-3 py-2 text-base font-medium text-muted-foreground hover:bg-muted hover:text-foreground md:inline"
+                    >
+                        All Customers
+                    </Link>
                     <button
                         type="button"
                         onClick={() =>

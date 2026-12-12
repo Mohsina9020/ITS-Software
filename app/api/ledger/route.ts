@@ -7,9 +7,11 @@ import {
     serverAddEntry,
     serverDeleteEntry,
     serverGetPreviousBalance,
+    serverListCustomerSummaries,
     serverReadLedger,
     serverSyncInvoice,
 } from "@/lib/serverLedger";
+import { isHiddenTestParty } from "@/lib/testParties";
 
 export const runtime = "nodejs";
 
@@ -20,8 +22,23 @@ export async function GET(req: NextRequest) {
     const partyName = req.nextUrl.searchParams.get("party") || undefined;
     const previousOnly = req.nextUrl.searchParams.get("previous") === "1";
     const exclude = req.nextUrl.searchParams.get("exclude") || undefined;
+    const customersOnly = req.nextUrl.searchParams.get("customers") === "1";
+
+    if (customersOnly) {
+        const summary = await serverListCustomerSummaries();
+        return NextResponse.json({
+            ...summary,
+            backend: ledgerBackend(),
+        });
+    }
 
     if (previousOnly && partyName) {
+        if (isHiddenTestParty(partyName)) {
+            return NextResponse.json({
+                previousBalance: 0,
+                backend: ledgerBackend(),
+            });
+        }
         const previousBalance = await serverGetPreviousBalance(
             partyName,
             exclude || undefined

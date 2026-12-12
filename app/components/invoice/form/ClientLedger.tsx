@@ -19,6 +19,7 @@ import {
     apiReadPartyLedger,
 } from "@/lib/ledgerApi";
 import { partyKeyFromName, type LedgerEntry } from "@/lib/ledgerStore";
+import { todayKarachi } from "@/lib/karachiDate";
 
 // Helpers
 import { formatNumberWithCommas } from "@/lib/helpers";
@@ -94,7 +95,7 @@ const ClientLedger = () => {
                     direction,
                     amount: value,
                     currency,
-                    date: new Date().toISOString().slice(0, 10),
+                    date: todayKarachi(),
                     note:
                         note.trim() ||
                         (direction === "in"

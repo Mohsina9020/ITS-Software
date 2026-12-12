@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { FilePlus2, Users, Banknote } from "lucide-react";
+import { FilePlus2, Users, Banknote, ClipboardList } from "lucide-react";
 
 import { Link } from "@/i18n/navigation";
 import { apiReadAllLedger } from "@/lib/ledgerApi";
 import { balanceFromEntries, type LedgerEntry } from "@/lib/ledgerStore";
 import { todayKarachi } from "@/lib/karachiDate";
 import { formatPkr } from "@/lib/money";
+import { isHiddenTestParty } from "@/lib/testParties";
 
 type TodayStats = {
     bills: number;
@@ -16,12 +17,15 @@ type TodayStats = {
 };
 
 function computeStats(entries: LedgerEntry[]): TodayStats {
+    const visible = entries.filter(
+        (e) => !isHiddenTestParty(e.partyName) && !isHiddenTestParty(e.partyKey)
+    );
     const today = todayKarachi();
-    const bills = entries.filter(
+    const bills = visible.filter(
         (e) =>
             String(e.date || "").slice(0, 10) === today && e.kind === "invoice"
     ).length;
-    const payments = entries.filter(
+    const payments = visible.filter(
         (e) =>
             String(e.date || "").slice(0, 10) === today &&
             (e.kind === "payment" ||
@@ -29,7 +33,7 @@ function computeStats(entries: LedgerEntry[]): TodayStats {
     ).length;
 
     const byParty = new Map<string, LedgerEntry[]>();
-    for (const e of entries) {
+    for (const e of visible) {
         const list = byParty.get(e.partyKey) || [];
         list.push(e);
         byParty.set(e.partyKey, list);
@@ -64,6 +68,13 @@ const actions = [
         hint: "Take money from customer",
         icon: Banknote,
         color: "bg-[#E6B422] text-[#0B1D35] hover:bg-[#E6B422]/90",
+    },
+    {
+        href: "/customers",
+        title: "All Customers",
+        hint: "See everyone's balance",
+        icon: ClipboardList,
+        color: "bg-slate-800 text-white hover:bg-slate-800/90 dark:bg-slate-200 dark:text-slate-900",
     },
 ] as const;
 
@@ -105,7 +116,7 @@ export default function HomeDashboard() {
                 </p>
             </header>
 
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
                 {actions.map((action) => {
                     const Icon = action.icon;
                     return (

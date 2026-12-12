@@ -9,6 +9,16 @@ import {
     partyKeyFromName,
     type LedgerEntry,
 } from "@/lib/ledgerStore";
+import type {
+    CustomerLedgerSummary,
+    CustomerLedgerTotals,
+} from "@/lib/customerSummary";
+import {
+    isHiddenTestParty,
+    withoutHiddenTestParties,
+} from "@/lib/testParties";
+
+export type { CustomerLedgerSummary, CustomerLedgerTotals };
 
 /**
  * Server-side persistent ledger.
@@ -85,25 +95,101 @@ function summarise(
 export async function serverReadLedger(
     partyName?: string
 ): Promise<LedgerEntry[]> {
+    if (partyName && isHiddenTestParty(partyName)) return [];
+
     const key = partyName ? partyKeyFromName(partyName) : "";
     const db = getFirestoreDb();
 
+    let rows: LedgerEntry[] = [];
     if (db) {
         const snap = key
             ? await db.collection("ledger").where("partyKey", "==", key).get()
             : await db.collection("ledger").get();
-        return snap.docs
-            .map((doc) => ({ id: doc.id, ...doc.data() }) as LedgerEntry)
-            .sort((a, b) => entryCreatedAtMs(a) - entryCreatedAtMs(b));
+        rows = snap.docs.map(
+            (doc) => ({ id: doc.id, ...doc.data() }) as LedgerEntry
+        );
+    } else {
+        const file = await readFileStore();
+        rows = !key
+            ? file.entries
+            : file.entries.filter((e) => e.partyKey === key);
     }
 
-    const file = await readFileStore();
-    const rows = !key
-        ? file.entries
-        : file.entries.filter((e) => e.partyKey === key);
-    return [...rows].sort(
+    return withoutHiddenTestParties(rows).sort(
         (a, b) => entryCreatedAtMs(a) - entryCreatedAtMs(b)
     );
+}
+
+/** One-shot roll-up of every real customer from the ledger. */
+export async function serverListCustomerSummaries(): Promise<{
+    customers: CustomerLedgerSummary[];
+    totals: CustomerLedgerTotals;
+}> {
+    const entries = await serverReadLedger();
+    const byParty = new Map<string, LedgerEntry[]>();
+
+    for (const entry of entries) {
+        if (isHiddenTestParty(entry.partyName) || isHiddenTestParty(entry.partyKey)) {
+            continue;
+        }
+        const list = byParty.get(entry.partyKey) || [];
+        list.push(entry);
+        byParty.set(entry.partyKey, list);
+    }
+
+    const customers: CustomerLedgerSummary[] = [];
+    let totalReceived = 0;
+    let totalUdhaar = 0;
+
+    for (const [partyKey, list] of byParty) {
+        const partyName =
+            list.find((e) => e.partyName.trim())?.partyName.trim() || partyKey;
+
+        const totalBilled = list
+            .filter((e) => e.kind === "invoice")
+            .reduce((s, e) => s + e.amount, 0);
+
+        const payments = list.filter(
+            (e) =>
+                e.kind === "payment" ||
+                (e.direction === "in" && e.kind !== "invoice")
+        );
+        const totalPaid = payments.reduce((s, e) => s + e.amount, 0);
+
+        let lastPaymentDate: string | null = null;
+        let lastPaymentMs = -1;
+        for (const e of payments) {
+            const ms = entryCreatedAtMs(e);
+            if (ms >= lastPaymentMs) {
+                lastPaymentMs = ms;
+                lastPaymentDate = String(e.date || "").slice(0, 10) || null;
+            }
+        }
+
+        const stillToPay = totalBilled - totalPaid;
+        totalReceived += totalPaid;
+        if (stillToPay > 0) totalUdhaar += stillToPay;
+
+        customers.push({
+            partyKey,
+            partyName,
+            totalBilled,
+            totalPaid,
+            stillToPay,
+            lastPaymentDate,
+        });
+    }
+
+    customers.sort((a, b) => b.stillToPay - a.stillToPay);
+
+    return {
+        customers,
+        totals: {
+            customerCount: customers.length,
+            totalReceived,
+            totalUdhaar,
+        },
+    };
 }
 
 export async function serverGetPreviousBalance(
@@ -143,6 +229,9 @@ export async function serverGetClientSummary(
 export async function serverAddEntry(
     entry: Omit<LedgerEntry, "id" | "partyKey"> & { id?: string }
 ): Promise<LedgerEntry[]> {
+    if (isHiddenTestParty(entry.partyName)) {
+        return serverReadLedger(entry.partyName);
+    }
     const partyKey = partyKeyFromName(entry.partyName);
     const full: LedgerEntry = {
         id: entry.id || crypto.randomUUID(),
@@ -237,7 +326,7 @@ export async function serverSyncInvoice(params: {
     } = params;
 
     const key = partyKeyFromName(partyName);
-    if (!key || !invoiceNumber.trim()) {
+    if (!key || !invoiceNumber.trim() || isHiddenTestParty(partyName)) {
         return { entries: [], previousBalance: 0, remainingBalance: 0 };
     }
 

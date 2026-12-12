@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { readParties, saveParty, type SavedParty } from "@/lib/partyStore";
 import { apiReadAllLedger } from "@/lib/ledgerApi";
+import { isHiddenTestParty } from "@/lib/testParties";
 import { cn } from "@/lib/utils";
 
 export type CustomerChoice = {
@@ -44,12 +45,12 @@ export default function CustomerPicker({
                 apiReadAllLedger().catch(() => []),
             ]);
             if (!active) return;
-            setParties(saved);
+            setParties(saved.filter((p) => !isHiddenTestParty(p.name)));
             const names = Array.from(
                 new Set(
                     entries
                         .map((e) => e.partyName.trim())
-                        .filter((n) => n.length > 0)
+                        .filter((n) => n.length > 0 && !isHiddenTestParty(n))
                 )
             ).sort((a, b) => a.localeCompare(b));
             setLedgerNames(names);

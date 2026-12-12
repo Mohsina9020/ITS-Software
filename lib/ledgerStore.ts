@@ -1,3 +1,4 @@
+import { todayKarachi } from "@/lib/karachiDate";
 import { readSecure, writeSecure } from "@/lib/secureStore";
 
 /**
@@ -87,7 +88,7 @@ function normalise(entry: unknown): LedgerEntry | null {
         date:
             typeof entry.date === "string" && entry.date
                 ? entry.date
-                : new Date().toISOString().slice(0, 10),
+                : todayKarachi(),
         createdAt:
             typeof entry.createdAt === "string" && entry.createdAt
                 ? entry.createdAt
@@ -182,7 +183,7 @@ export async function syncInvoiceToLedger(params: {
         totalAmount,
         paidAmount,
         currency,
-        date = new Date().toISOString().slice(0, 10),
+        date = todayKarachi(),
     } = params;
 
     const key = partyKeyFromName(partyName);

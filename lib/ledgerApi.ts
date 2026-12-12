@@ -1,3 +1,7 @@
+import type {
+    CustomerLedgerSummary,
+    CustomerLedgerTotals,
+} from "@/lib/customerSummary";
 import type { LedgerEntry } from "@/lib/ledgerStore";
 
 /**
@@ -29,6 +33,26 @@ export async function apiReadAllLedger(): Promise<LedgerEntry[]> {
     const res = await fetch("/api/ledger", { cache: "no-store" });
     const data = await parseJson<{ entries: LedgerEntry[] }>(res);
     return data.entries || [];
+}
+
+/** One request: every customer's billed / paid / udhaar roll-up. */
+export async function apiListCustomerSummaries(): Promise<{
+    customers: CustomerLedgerSummary[];
+    totals: CustomerLedgerTotals;
+}> {
+    const res = await fetch("/api/ledger?customers=1", { cache: "no-store" });
+    const data = await parseJson<{
+        customers: CustomerLedgerSummary[];
+        totals: CustomerLedgerTotals;
+    }>(res);
+    return {
+        customers: data.customers || [],
+        totals: data.totals || {
+            customerCount: 0,
+            totalReceived: 0,
+            totalUdhaar: 0,
+        },
+    };
 }
 
 export async function apiGetPreviousBalance(
