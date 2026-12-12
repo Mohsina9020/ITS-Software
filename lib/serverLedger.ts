@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 
 import { getFirestoreDb, isFirebaseConfigured } from "@/lib/firebaseAdmin";
+import { todayKarachi } from "@/lib/karachiDate";
 import {
     balanceFromEntries,
     partyKeyFromName,
@@ -145,7 +146,7 @@ export async function serverAddEntry(
         direction: entry.direction,
         amount: entry.amount,
         currency: entry.currency || "PKR",
-        date: entry.date || new Date().toISOString().slice(0, 10),
+        date: entry.date || todayKarachi(),
         note: entry.note,
         invoiceNumber: entry.invoiceNumber,
         kind: entry.kind,
@@ -226,7 +227,7 @@ export async function serverSyncInvoice(params: {
         totalAmount,
         paidAmount,
         currency,
-        date = new Date().toISOString().slice(0, 10),
+        date = todayKarachi(),
     } = params;
 
     const key = partyKeyFromName(partyName);

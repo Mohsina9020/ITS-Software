@@ -1,46 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import { signOut } from "next-auth/react";
-
-// Next
-import Link from "next/link";
 import Image from "next/image";
 
-// Brand
+import { Link } from "@/i18n/navigation";
 import { ITS_BRAND } from "@/lib/itsBrand";
-
-// ShadCn
-import {
-    Sheet,
-    SheetContent,
-    SheetHeader,
-    SheetTitle,
-    SheetTrigger,
-} from "@/components/ui/sheet";
-
-// Components
-import {
-    BaseButton,
-    DevDebug,
-    LanguageSelector,
-    ThemeSwitcher,
-} from "@/app/components";
-
-// Contexts
-import { useTranslationContext } from "@/contexts/TranslationContext";
-
-// Icons
-import { LogOut, Settings2 } from "lucide-react";
+import { LogOut } from "lucide-react";
 
 const BaseNavbar = () => {
-    const devEnv = useMemo(() => {
-        return process.env.NODE_ENV === "development";
-    }, []);
-
-    const [menuOpen, setMenuOpen] = useState(false);
-
-    const { _t } = useTranslationContext();
     const logoSize = ITS_BRAND.logo.navbarPx;
 
     return (
@@ -49,7 +16,7 @@ const BaseNavbar = () => {
                 <Link
                     href="/"
                     className="flex shrink-0 items-center gap-2.5"
-                    aria-label="ITS (Ishaq Technical Solution)"
+                    aria-label="ITS Home"
                 >
                     <Image
                         src={ITS_BRAND.logoPath}
@@ -61,85 +28,32 @@ const BaseNavbar = () => {
                         style={{ width: logoSize, height: logoSize }}
                     />
                     <span className="flex min-w-0 flex-col leading-tight">
-                        <span className="text-base font-semibold tracking-tight text-foreground sm:text-lg">
+                        <span className="text-lg font-semibold tracking-tight text-foreground">
                             {ITS_BRAND.shortName}
                         </span>
-                        <span className="hidden truncate text-[10px] text-muted-foreground sm:block">
+                        <span className="hidden truncate text-xs text-muted-foreground sm:block">
                             {ITS_BRAND.name}
                         </span>
                     </span>
                 </Link>
 
-                {/* ? DEV Only */}
-                {devEnv && (
-                    <div className="hidden lg:block">
-                        <DevDebug />
-                    </div>
-                )}
-
-                {/* Desktop controls */}
-                <div className="hidden items-center gap-2 sm:flex">
-                    <LanguageSelector />
-                    <ThemeSwitcher />
-                    <BaseButton
-                        variant="ghost"
-                        size="sm"
-                        className="h-8"
-                        onClick={() => void signOut({ callbackUrl: "/en/login" })}
-                        tooltipLabel="Sign out"
+                <div className="flex items-center gap-2">
+                    <Link
+                        href="/"
+                        className="hidden rounded-lg px-3 py-2 text-base font-medium text-muted-foreground hover:bg-muted hover:text-foreground sm:inline"
+                    >
+                        Home
+                    </Link>
+                    <button
+                        type="button"
+                        onClick={() =>
+                            void signOut({ callbackUrl: "/en/login" })
+                        }
+                        className="inline-flex h-11 items-center gap-2 rounded-xl border border-border px-4 text-base font-medium hover:bg-muted"
                     >
                         <LogOut className="h-4 w-4" />
-                        <span className="hidden md:inline">Sign out</span>
-                    </BaseButton>
-                </div>
-
-                {/*
-                 * Below sm the language select alone is wider than the space
-                 * left beside the logo, so both controls move into a sheet.
-                 */}
-                <div className="flex items-center gap-1 sm:hidden">
-                    <ThemeSwitcher />
-                    <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-                        <SheetTrigger asChild>
-                            <BaseButton
-                                variant="ghost"
-                                size="icon"
-                                aria-label={_t("navbar.openSettings")}
-                            >
-                                <Settings2 className="h-5 w-5" />
-                            </BaseButton>
-                        </SheetTrigger>
-                        <SheetContent side="right" className="w-[85vw] max-w-sm">
-                            <SheetHeader className="mb-6">
-                                <SheetTitle>
-                                    {_t("navbar.settings")}
-                                </SheetTitle>
-                            </SheetHeader>
-
-                            <div className="flex flex-col gap-4">
-                                <div className="flex flex-col gap-2">
-                                    <span className="text-sm text-muted-foreground">
-                                        {_t("navbar.language")}
-                                    </span>
-                                    <LanguageSelector variant="block" />
-                                </div>
-
-                                {devEnv && <DevDebug />}
-
-                                <BaseButton
-                                    variant="outline"
-                                    onClick={() =>
-                                        void signOut({
-                                            callbackUrl: "/en/login",
-                                        })
-                                    }
-                                >
-                                    <LogOut className="h-4 w-4" />
-                                    Sign out
-                                </BaseButton>
-                            </div>
-                        </SheetContent>
-                    </Sheet>
+                        Sign out
+                    </button>
                 </div>
             </nav>
         </header>

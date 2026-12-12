@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { requireApiSession } from "@/lib/requireAuth";
+import { todayKarachi } from "@/lib/karachiDate";
 import {
     ledgerBackend,
     serverAddEntry,
@@ -65,9 +66,7 @@ export async function POST(req: NextRequest) {
             direction: body.direction === "in" ? "in" : "out",
             amount: Number(body.amount) || 0,
             currency: String(body.currency || "PKR"),
-            date: body.date
-                ? String(body.date)
-                : new Date().toISOString().slice(0, 10),
+            date: body.date ? String(body.date) : todayKarachi(),
             note: body.note ? String(body.note) : undefined,
             invoiceNumber: body.invoiceNumber
                 ? String(body.invoiceNumber)

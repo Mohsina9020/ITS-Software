@@ -24,6 +24,13 @@ export async function apiReadPartyLedger(
     return data.entries || [];
 }
 
+/** All ledger rows (every customer) — used by Home and Customer lists. */
+export async function apiReadAllLedger(): Promise<LedgerEntry[]> {
+    const res = await fetch("/api/ledger", { cache: "no-store" });
+    const data = await parseJson<{ entries: LedgerEntry[] }>(res);
+    return data.entries || [];
+}
+
 export async function apiGetPreviousBalance(
     partyName: string,
     excludeInvoiceNumber?: string
@@ -76,6 +83,7 @@ export async function apiSyncInvoiceToLedger(input: {
     totalAmount: number;
     paidAmount: number;
     currency: string;
+    date?: string;
 }): Promise<{
     previousBalance: number;
     remainingBalance: number;
