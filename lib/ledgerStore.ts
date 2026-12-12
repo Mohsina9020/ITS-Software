@@ -20,10 +20,29 @@ export type LedgerEntry = {
     currency: string;
     /** ISO date (yyyy-mm-dd) or locale display string. */
     date: string;
+    /**
+     * Exact write time (ISO with ms). Used for Customer Account order and
+     * running-balance chronology. Older rows may omit this.
+     */
+    createdAt?: string;
     note?: string;
     invoiceNumber?: string;
     kind: "invoice" | "payment" | "adjustment";
 };
+
+/** Milliseconds for sorting; falls back when `createdAt` is missing. */
+export function entryCreatedAtMs(entry: LedgerEntry): number {
+    if (entry.createdAt) {
+        const parsed = Date.parse(entry.createdAt);
+        if (!Number.isNaN(parsed)) return parsed;
+    }
+    const day = String(entry.date || "").slice(0, 10);
+    const base = Date.parse(`${day}T12:00:00.000Z`);
+    // Bill before payment on the same calendar day when timestamps are absent.
+    const kindBias =
+        entry.kind === "invoice" ? 0 : entry.kind === "payment" ? 1 : 2;
+    return (Number.isNaN(base) ? 0 : base) + kindBias;
+}
 
 const STORAGE_KEY = "its:ledgers";
 
@@ -69,6 +88,10 @@ function normalise(entry: unknown): LedgerEntry | null {
             typeof entry.date === "string" && entry.date
                 ? entry.date
                 : new Date().toISOString().slice(0, 10),
+        createdAt:
+            typeof entry.createdAt === "string" && entry.createdAt
+                ? entry.createdAt
+                : undefined,
         note: typeof entry.note === "string" ? entry.note : undefined,
         invoiceNumber:
             typeof entry.invoiceNumber === "string"
@@ -133,6 +156,7 @@ export async function addLedgerEntry(
         ...input,
         id: input.id ?? crypto.randomUUID(),
         partyKey: partyKeyFromName(input.partyName),
+        createdAt: input.createdAt || new Date().toISOString(),
     });
     if (!entry || entry.amount <= 0) return readLedger();
 
@@ -175,6 +199,7 @@ export async function syncInvoiceToLedger(params: {
     );
 
     const next: LedgerEntry[] = [...without];
+    const billAt = Date.now();
 
     if (totalAmount > 0) {
         next.push({
@@ -185,6 +210,7 @@ export async function syncInvoiceToLedger(params: {
             amount: totalAmount,
             currency,
             date,
+            createdAt: new Date(billAt).toISOString(),
             invoiceNumber,
             note: `Invoice ${invoiceNumber}`,
             kind: "invoice",
@@ -200,6 +226,7 @@ export async function syncInvoiceToLedger(params: {
             amount: paidAmount,
             currency,
             date,
+            createdAt: new Date(billAt + 1).toISOString(),
             invoiceNumber,
             note: `Payment on ${invoiceNumber}`,
             kind: "payment",

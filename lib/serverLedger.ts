@@ -5,6 +5,7 @@ import { getFirestoreDb, isFirebaseConfigured } from "@/lib/firebaseAdmin";
 import { todayKarachi } from "@/lib/karachiDate";
 import {
     balanceFromEntries,
+    entryCreatedAtMs,
     partyKeyFromName,
     type LedgerEntry,
 } from "@/lib/ledgerStore";
@@ -93,12 +94,16 @@ export async function serverReadLedger(
             : await db.collection("ledger").get();
         return snap.docs
             .map((doc) => ({ id: doc.id, ...doc.data() }) as LedgerEntry)
-            .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+            .sort((a, b) => entryCreatedAtMs(a) - entryCreatedAtMs(b));
     }
 
     const file = await readFileStore();
-    if (!key) return file.entries;
-    return file.entries.filter((e) => e.partyKey === key);
+    const rows = !key
+        ? file.entries
+        : file.entries.filter((e) => e.partyKey === key);
+    return [...rows].sort(
+        (a, b) => entryCreatedAtMs(a) - entryCreatedAtMs(b)
+    );
 }
 
 export async function serverGetPreviousBalance(
@@ -147,6 +152,7 @@ export async function serverAddEntry(
         amount: entry.amount,
         currency: entry.currency || "PKR",
         date: entry.date || todayKarachi(),
+        createdAt: entry.createdAt || new Date().toISOString(),
         note: entry.note,
         invoiceNumber: entry.invoiceNumber,
         kind: entry.kind,
@@ -240,6 +246,11 @@ export async function serverSyncInvoice(params: {
         invoiceNumber
     );
 
+    // Bill first, then Paid Now (+1ms) so chronology never swaps them.
+    const billAt = Date.now();
+    const billCreatedAt = new Date(billAt).toISOString();
+    const paymentCreatedAt = new Date(billAt + 1).toISOString();
+
     const db = getFirestoreDb();
     if (db) {
         const existing = await db
@@ -248,6 +259,7 @@ export async function serverSyncInvoice(params: {
             .where("invoiceNumber", "==", invoiceNumber)
             .get();
         const batch = db.batch();
+        // Idempotent: replace any prior rows for this bill number.
         existing.docs.forEach((doc) => batch.delete(doc.ref));
 
         if (totalAmount > 0) {
@@ -260,6 +272,7 @@ export async function serverSyncInvoice(params: {
                 amount: totalAmount,
                 currency,
                 date,
+                createdAt: billCreatedAt,
                 invoiceNumber,
                 note: `Invoice ${invoiceNumber}`,
                 kind: "invoice",
@@ -275,6 +288,7 @@ export async function serverSyncInvoice(params: {
                 amount: paidAmount,
                 currency,
                 date,
+                createdAt: paymentCreatedAt,
                 invoiceNumber,
                 note: `Payment on ${invoiceNumber}`,
                 kind: "payment",
@@ -310,6 +324,7 @@ export async function serverSyncInvoice(params: {
             amount: totalAmount,
             currency,
             date,
+            createdAt: billCreatedAt,
             invoiceNumber,
             note: `Invoice ${invoiceNumber}`,
             kind: "invoice",
@@ -324,6 +339,7 @@ export async function serverSyncInvoice(params: {
             amount: paidAmount,
             currency,
             date,
+            createdAt: paymentCreatedAt,
             invoiceNumber,
             note: `Payment on ${invoiceNumber}`,
             kind: "payment",

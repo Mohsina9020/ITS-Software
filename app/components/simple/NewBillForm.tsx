@@ -12,7 +12,7 @@ import {
     apiGetPreviousBalance,
     apiSyncInvoiceToLedger,
 } from "@/lib/ledgerApi";
-import { todayKarachi } from "@/lib/karachiDate";
+import { nextBillNumber, todayKarachi } from "@/lib/karachiDate";
 import { formatPkr } from "@/lib/money";
 import { GENERATE_PDF_API } from "@/lib/variables";
 import { saveParty } from "@/lib/partyStore";
@@ -43,9 +43,11 @@ export default function NewBillForm() {
     const [rows, setRows] = useState<Row[]>([emptyRow()]);
     const [paidNow, setPaidNow] = useState("0");
     const [oldBalance, setOldBalance] = useState(0);
+    const [billNumber, setBillNumber] = useState(() => nextBillNumber());
     const [status, setStatus] = useState("");
     const [error, setError] = useState("");
     const [busy, setBusy] = useState<"pdf" | "save" | null>(null);
+    const [saved, setSaved] = useState(false);
 
     useEffect(() => {
         if (!customer?.name) {
@@ -53,7 +55,7 @@ export default function NewBillForm() {
             return;
         }
         let active = true;
-        apiGetPreviousBalance(customer.name)
+        apiGetPreviousBalance(customer.name, billNumber)
             .then((bal) => {
                 if (active) setOldBalance(bal);
             })
@@ -63,7 +65,7 @@ export default function NewBillForm() {
         return () => {
             active = false;
         };
-    }, [customer?.name]);
+    }, [customer?.name, billNumber]);
 
     const itemsTotal = useMemo(() => {
         return rows.reduce((sum, row) => {
@@ -80,6 +82,7 @@ export default function NewBillForm() {
         setRows((prev) =>
             prev.map((row) => (row.id === id ? { ...row, ...patch } : row))
         );
+        setSaved(false);
     };
 
     const buildPayload = () => {
@@ -95,7 +98,9 @@ export default function NewBillForm() {
             .filter((r) => r.name && r.quantity > 0 && r.unitPrice > 0);
 
         if (items.length === 0) {
-            throw new Error("Add at least one item with name, how many, and price.");
+            throw new Error(
+                "Add at least one item with name, how many, and price."
+            );
         }
 
         return buildSimpleBill({
@@ -105,6 +110,7 @@ export default function NewBillForm() {
             paidNow: paid,
             previousBalance: oldBalance,
             invoiceDate: todayKarachi(),
+            invoiceNumber: billNumber,
         });
     };
 
@@ -122,25 +128,24 @@ export default function NewBillForm() {
         }).catch(() => undefined);
     };
 
-    const syncLedger = async (invoice: ReturnType<typeof buildSimpleBill>) => {
-        await apiSyncInvoiceToLedger({
-            partyName: invoice.receiver.name,
-            invoiceNumber: invoice.details.invoiceNumber,
-            totalAmount: Number(invoice.details.totalAmount) || 0,
-            paidAmount: Number(invoice.details.paidAmount) || 0,
-            currency: "PKR",
-            date: todayKarachi(),
-        });
-    };
-
     const onSave = async () => {
+        if (busy) return;
         setError("");
         setStatus("");
         setBusy("save");
         try {
             const invoice = buildPayload();
             await rememberCustomer();
-            await syncLedger(invoice);
+            // Idempotent by invoice number — re-Save replaces the same bill rows.
+            await apiSyncInvoiceToLedger({
+                partyName: invoice.receiver.name,
+                invoiceNumber: invoice.details.invoiceNumber,
+                totalAmount: Number(invoice.details.totalAmount) || 0,
+                paidAmount: Number(invoice.details.paidAmount) || 0,
+                currency: "PKR",
+                date: todayKarachi(),
+            });
+            setSaved(true);
             setStatus(
                 `Saved bill ${invoice.details.invoiceNumber}. Ledger updated.`
             );
@@ -152,6 +157,7 @@ export default function NewBillForm() {
     };
 
     const onMakePdf = async () => {
+        if (busy) return;
         setError("");
         setStatus("");
         setBusy("pdf");
@@ -167,11 +173,11 @@ export default function NewBillForm() {
             if (!response.ok) {
                 const text = await response.text().catch(() => "");
                 throw new Error(
-                    text || `PDF failed (${response.status}). Check customer name and items.`
+                    text ||
+                        `PDF failed (${response.status}). Check customer name and items.`
                 );
             }
             const blob = await response.blob();
-            await syncLedger(invoice);
 
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
@@ -180,7 +186,10 @@ export default function NewBillForm() {
             a.click();
             URL.revokeObjectURL(url);
 
-            setStatus(`Bill PDF ready · ${invoice.details.invoiceNumber}`);
+            // PDF only — ledger is written by Save.
+            setStatus(
+                `PDF ban gaya (${invoice.details.invoiceNumber}). Ledger mein likhne ke liye Save dabayein.`
+            );
         } catch (err) {
             setError(err instanceof Error ? err.message : "PDF failed.");
         } finally {
@@ -194,7 +203,7 @@ export default function NewBillForm() {
                 <div>
                     <h1 className="text-3xl font-bold">New Bill</h1>
                     <p className="mt-1 text-lg text-muted-foreground">
-                        One page. Fill, then Make Bill or Save.
+                        Bill no. {billNumber}
                     </p>
                 </div>
                 <Link
@@ -206,16 +215,23 @@ export default function NewBillForm() {
             </div>
 
             <div className="space-y-8">
-                <CustomerPicker value={customer} onChange={setCustomer} />
+                <CustomerPicker
+                    value={customer}
+                    onChange={(c) => {
+                        setCustomer(c);
+                        setSaved(false);
+                    }}
+                />
 
                 <section className="space-y-4">
                     <div className="flex items-center justify-between">
                         <h2 className="text-lg font-semibold">Items</h2>
                         <button
                             type="button"
-                            onClick={() =>
-                                setRows((prev) => [...prev, emptyRow()])
-                            }
+                            onClick={() => {
+                                setRows((prev) => [...prev, emptyRow()]);
+                                setSaved(false);
+                            }}
                             className="h-12 rounded-xl bg-muted px-5 text-base font-semibold hover:bg-muted/80"
                         >
                             + Add Item
@@ -299,15 +315,16 @@ export default function NewBillForm() {
                                                     <button
                                                         type="button"
                                                         className="text-base text-destructive"
-                                                        onClick={() =>
+                                                        onClick={() => {
                                                             setRows((prev) =>
                                                                 prev.filter(
                                                                     (r) =>
                                                                         r.id !==
                                                                         row.id
                                                                 )
-                                                            )
-                                                        }
+                                                            );
+                                                            setSaved(false);
+                                                        }}
                                                     >
                                                         Remove
                                                     </button>
@@ -342,7 +359,10 @@ export default function NewBillForm() {
                             type="number"
                             min={0}
                             value={paidNow}
-                            onChange={(e) => setPaidNow(e.target.value)}
+                            onChange={(e) => {
+                                setPaidNow(e.target.value);
+                                setSaved(false);
+                            }}
                             className="mt-2 h-14 w-full rounded-xl border-2 border-border bg-background px-4 text-xl outline-none focus:border-primary"
                         />
                     </div>
@@ -384,13 +404,32 @@ export default function NewBillForm() {
                     </button>
                     <button
                         type="button"
-                        disabled={busy !== null}
+                        disabled={busy !== null || saved}
                         onClick={() => void onSave()}
                         className="h-16 flex-1 rounded-2xl border-2 border-[#0B1D35] text-xl font-bold text-[#0B1D35] disabled:opacity-60 dark:border-[#2EB7B8] dark:text-[#2EB7B8]"
                     >
-                        {busy === "save" ? "Saving…" : "Save"}
+                        {busy === "save"
+                            ? "Saving…"
+                            : saved
+                              ? "Saved"
+                              : "Save"}
                     </button>
                 </div>
+
+                <button
+                    type="button"
+                    className="text-base text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                    onClick={() => {
+                        setBillNumber(nextBillNumber());
+                        setRows([emptyRow()]);
+                        setPaidNow("0");
+                        setSaved(false);
+                        setStatus("");
+                        setError("");
+                    }}
+                >
+                    Start new bill number
+                </button>
             </div>
         </main>
     );

@@ -10,6 +10,7 @@ import CustomerPicker, {
 import { apiReadPartyLedger } from "@/lib/ledgerApi";
 import {
     balanceFromEntries,
+    entryCreatedAtMs,
     type LedgerEntry,
 } from "@/lib/ledgerStore";
 import { formatKarachiDate } from "@/lib/karachiDate";
@@ -23,14 +24,16 @@ type Row = {
     balance: number;
 };
 
+/**
+ * Chronology: oldest → newest for running balance, then reverse for UI
+ * (newest on top). Sort key is createdAt ms.
+ */
 function buildRunningRows(entries: LedgerEntry[]): Row[] {
-    const sorted = [...entries].sort((a, b) => {
-        const d = String(a.date).localeCompare(String(b.date));
-        if (d !== 0) return d;
-        return a.id.localeCompare(b.id);
-    });
+    const chronological = [...entries].sort(
+        (a, b) => entryCreatedAtMs(a) - entryCreatedAtMs(b)
+    );
     let running = 0;
-    return sorted.map((e) => {
+    const withBalance = chronological.map((e) => {
         running += e.direction === "out" ? e.amount : -e.amount;
         const type: Row["type"] =
             e.kind === "invoice"
@@ -46,6 +49,8 @@ function buildRunningRows(entries: LedgerEntry[]): Row[] {
             balance: running,
         };
     });
+    // Newest first for the Customer Account list.
+    return withBalance.reverse();
 }
 
 export default function CustomerAccountView() {
@@ -172,7 +177,7 @@ export default function CustomerAccountView() {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {[...rows].reverse().map((row) => (
+                                        {rows.map((row) => (
                                             <tr
                                                 key={row.id}
                                                 className="border-t border-border"
